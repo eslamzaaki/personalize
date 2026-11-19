@@ -63,6 +63,72 @@ def test_review_groups_feedback_for_any_agent():
     assert kit.review(knowledge=["The return window is 30 days after delivery."])["reviewed"] == 0
 
 
+def _file_feedback(kit: Personalize, **fields):
+    runtime = SimpleNamespace(
+        context=UserContext(user_id=fields.pop("user_id", "sara")),
+        store=fields.pop("store", None),
+        state={"messages": fields.pop("messages", [])},
+        config={"configurable": {"thread_id": "t1"}},
+    )
+    return kit.save_feedback.func(runtime=runtime, **fields)
+
+
+def test_shared_apology_is_not_stored_as_the_correction():
+    kit = Personalize()
+    reply = _file_feedback(
+        kit,
+        rating=2,
+        scope="shared",
+        reason="Gift cards are non-returnable.",
+        corrected_answer="I'm sorry, I can't do that.",
+        consent_for_training=True,
+    )
+    row = kit.feedback[0]
+
+    assert "I'm sorry" not in reply
+    assert "Gift cards are non-returnable." in reply
+    assert row["corrected_answer"] == "Gift cards are non-returnable."
+    assert row["example"]["preferred_reply"] == "Gift cards are non-returnable."
+
+    report = kit.review(prompts=["Answer from the notes."], tools=[], knowledge=[])
+    suggestion = report["suggestions"][0]["what"]
+    assert "gift cards are non-returnable" in suggestion.lower()
+    assert "i'm sorry" not in suggestion.lower()
+    assert "i can't" not in suggestion.lower()
+
+
+def test_shared_apology_without_a_reason_stores_no_correction():
+    kit = Personalize()
+    reply = _file_feedback(
+        kit,
+        rating=1,
+        scope="shared",
+        reason="",
+        corrected_answer="I'm sorry, I can't do that.",
+        consent_for_training=True,
+    )
+
+    assert "I'm sorry" not in reply
+    assert kit.feedback[0]["corrected_answer"] == ""
+    assert kit.feedback[0]["example"]["preferred_reply"] == ""
+    report = kit.review(knowledge=[])
+    assert "i'm sorry" not in report["suggestions"][0]["what"].lower()
+
+
+def test_shared_fact_is_stored_unchanged():
+    kit = Personalize()
+    _file_feedback(
+        kit,
+        rating=2,
+        scope="shared",
+        reason="The reply invented a window.",
+        corrected_answer="The return window is 30 days after delivery.",
+        consent_for_training=True,
+    )
+
+    assert kit.feedback[0]["corrected_answer"] == "The return window is 30 days after delivery."
+
+
 def test_review_reads_a_vector_store():
     kit = Personalize()
     kit.record(

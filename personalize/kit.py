@@ -294,7 +294,9 @@ class Personalize:
                 thread_id = str((runtime.config.get("configurable") or {}).get("thread_id") or "")
             text = (corrected_answer or "").strip()
             if scope == "shared" and not states_a_fact(text):
-                text = (reason or text).strip()
+                # An apology is not a shared fact. Persist the reason the reply shows, or nothing.
+                text = (reason or "").strip()
+                corrected_answer = text
             owner.record(
                 user_id=user_id,
                 thread_id=thread_id,
